@@ -15,14 +15,14 @@ import (
 type installingCluster struct {
 	installed bool
 	err       error
-	// shipped is, by definition, the plugin whose label it carries.
+	// shipped is, by Task, the plugin whose label it carries.
 	shipped map[string]string
 }
 
-func (c *installingCluster) Prune(_ context.Context, carried func(plugin string) bool) ([]string, error) {
+func (c *installingCluster) Prune(_ context.Context, kept func(plugin, kind, name string) bool) ([]string, error) {
 	var withdrawn []string
 	for name, plugin := range c.shipped {
-		if !carried(plugin) {
+		if !kept(plugin, "Task", name) {
 			delete(c.shipped, name)
 			withdrawn = append(withdrawn, name)
 		}
@@ -104,7 +104,7 @@ func TestAPassWithdrawsWhatNoPluginCarries(t *testing.T) {
 	var failure error
 	reconciler := NewCapabilityReconciler(cluster, func() []pipelines.Resource { return []pipelines.Resource{{Name: "php-unit-tests"}} },
 		twoPipelines(), cluster, &recordedAvailability{}, slog.New(slog.DiscardHandler)).
-		WithPruning(func(context.Context) (map[string]bool, error) { return carried, failure })
+		WithPruning(func(context.Context) (map[string]bool, error) { return carried, failure }, nil)
 
 	failure = errors.New("database unreachable")
 	reconciler.Settle(context.Background())
@@ -115,6 +115,29 @@ func TestAPassWithdrawsWhatNoPluginCarries(t *testing.T) {
 	failure = nil
 	reconciler.Settle(context.Background())
 	if _, kept := cluster.shipped["go-unit-tests"]; kept || len(cluster.shipped) != 1 {
+		t.Errorf("shipped = %v", cluster.shipped)
+	}
+}
+
+// A carried plugin's definition its version in force no longer ships is withdrawn. A carried plugin
+// that did not load keeps all of its: a passing failure withdraws nothing.
+func TestAPassWithdrawsWhatAPluginNoLongerShips(t *testing.T) {
+	cluster := &installingCluster{shipped: map[string]string{
+		"deploy-mse": "mse", "deploy-mse-flux": "mse", "go-test": "gotest",
+	}}
+	carried := map[string]bool{"mse": true, "gotest": true}
+	declared := Declarations{"mse": {"Task/deploy-mse-flux": true}}
+	reconciler := NewCapabilityReconciler(cluster, func() []pipelines.Resource { return []pipelines.Resource{{Name: "php-unit-tests"}} },
+		twoPipelines(), cluster, &recordedAvailability{}, slog.New(slog.DiscardHandler)).
+		WithPruning(func(context.Context) (map[string]bool, error) { return carried, nil },
+			func() Declarations { return declared })
+
+	reconciler.Settle(context.Background())
+
+	if _, kept := cluster.shipped["deploy-mse"]; kept {
+		t.Error("deploy-mse kept, although mse no longer ships it")
+	}
+	if len(cluster.shipped) != 2 || cluster.shipped["deploy-mse-flux"] != "mse" || cluster.shipped["go-test"] != "gotest" {
 		t.Errorf("shipped = %v", cluster.shipped)
 	}
 }

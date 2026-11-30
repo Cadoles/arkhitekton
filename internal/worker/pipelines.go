@@ -33,12 +33,14 @@ import (
 // someone deploys a Pipeline by hand, which the next pass picks up.
 const capabilityInterval = 10 * time.Minute
 
-// ResourceInstaller puts Tekton definitions in place, and withdraws those of plugins no longer
-// carried.
+// ResourceInstaller puts Tekton definitions in place, and withdraws those it is told not to keep.
 type ResourceInstaller interface {
 	InstallResources(ctx context.Context, resources []pipelines.Resource) (pipelines.Outcome, error)
-	Prune(ctx context.Context, carried func(plugin string) bool) ([]string, error)
+	Prune(ctx context.Context, kept func(plugin, kind, name string) bool) ([]string, error)
 }
+
+// Declarations are, by plugin loaded, the definitions its version in force ships, as `Kind/name`.
+type Declarations map[string]map[string]bool
 
 // AvailabilitySink receives, by kind, why the pipelines that cannot run cannot.
 type AvailabilitySink interface {
@@ -55,12 +57,15 @@ type CapabilityReconciler struct {
 	// the capabilities in force: a plugin that failed to load is still installed, and its
 	// definitions are not withdrawn for a passing failure.
 	carried func(ctx context.Context) (map[string]bool, error)
-	wake    chan struct{}
-	catalog catalog.Source
-	cluster catalog.Cluster
-	sink    AvailabilitySink
-	logger  *slog.Logger
-	last    map[string]string
+	// declared lists what each plugin loaded ships. A plugin carried but absent from it, one that
+	// failed to load, keeps all its definitions.
+	declared func() Declarations
+	wake     chan struct{}
+	catalog  catalog.Source
+	cluster  catalog.Cluster
+	sink     AvailabilitySink
+	logger   *slog.Logger
+	last     map[string]string
 }
 
 // NewCapabilityReconciler wires the loop. The installer may be nil: definitions are then only
@@ -75,9 +80,12 @@ func NewCapabilityReconciler(
 	}
 }
 
-// WithPruning withdraws, at every pass, the definitions of the plugins no longer carried.
-func (r *CapabilityReconciler) WithPruning(carried func(ctx context.Context) (map[string]bool, error)) *CapabilityReconciler {
-	r.carried = carried
+// WithPruning withdraws, at every pass, the definitions of the plugins no longer carried, and those a
+// carried plugin's version in force no longer ships.
+func (r *CapabilityReconciler) WithPruning(
+	carried func(ctx context.Context) (map[string]bool, error), declared func() Declarations,
+) *CapabilityReconciler {
+	r.carried, r.declared = carried, declared
 	return r
 }
 
@@ -171,12 +179,23 @@ func (r *CapabilityReconciler) prune(ctx context.Context) {
 		r.logger.Error("reading the plugins carried, definitions left in place", "error", err)
 		return
 	}
-	withdrawn, err := r.installer.Prune(ctx, func(plugin string) bool { return carried[plugin] })
+	var declared Declarations
+	if r.declared != nil {
+		declared = r.declared()
+	}
+	withdrawn, err := r.installer.Prune(ctx, func(plugin, kind, name string) bool {
+		if !carried[plugin] {
+			return false
+		}
+		ships, loaded := declared[plugin]
+		return !loaded || ships[kind+"/"+name]
+	})
 	if err != nil {
-		r.logger.Error("withdrawing the definitions of uninstalled plugins", "error", err)
+		r.logger.Error("withdrawing definitions", "error", err)
 	}
 	if len(withdrawn) > 0 {
-		r.logger.Info("definitions withdrawn", "resources", withdrawn, "reason", "their plugin is uninstalled")
+		r.logger.Info("definitions withdrawn", "resources", withdrawn,
+			"reason", "their plugin is uninstalled, or its version in force no longer ships them")
 	}
 }
 

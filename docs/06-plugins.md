@@ -809,7 +809,9 @@ activated: an update is a decision, not a side effect of pulling. Activation is
 refused if the capabilities would not build with it, a binding that names a parameter the new
 version dropped for one. New runs start with the active version; a run is read by the version
 that launched it, while that version is installed. Routes, hooks, the module and the interface
-are the active version's.
+are the active version's, and so are the Tekton definitions: once a version is active, the worker's
+next pass withdraws those it installed for an earlier one and the active one no longer ships. A
+plugin that failed to load keeps all of its definitions.
 
 **Uninstalling.** Removing an inactive version removes that version. Removing the active one
 uninstalls the plugin: every version, its bindings and its settings; its program is stopped. The

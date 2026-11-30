@@ -146,12 +146,13 @@ func (i *Installer) apply(ctx context.Context, resource Resource) (string, error
 	return "updated", nil
 }
 
-// Prune withdraws the definitions the dashboard installed for plugins no longer carried, and returns
-// their names. Only what carries both its own mark and a plugin's label is considered: a definition
-// someone else maintains is never touched, as at installation.
+// Prune withdraws the definitions the dashboard installed that kept refuses, and returns their names:
+// those of a plugin no longer carried, or no longer shipped by the plugin's version in force. Only
+// what carries both its own mark and a plugin's label is considered: a definition someone else
+// maintains is never touched, as at installation.
 //
 // A run already started keeps going: Tekton copied the definition into it when it started.
-func (i *Installer) Prune(ctx context.Context, carried func(plugin string) bool) ([]string, error) {
+func (i *Installer) Prune(ctx context.Context, kept func(plugin, kind, name string) bool) ([]string, error) {
 	var withdrawn []string
 	var problems []error
 	for _, kind := range []string{"Pipeline", "Task"} {
@@ -167,7 +168,7 @@ func (i *Installer) Prune(ctx context.Context, carried func(plugin string) bool)
 			return withdrawn, fmt.Errorf("listing the %ss: %w", kind, err)
 		}
 		for _, object := range list.Items {
-			if carried(object.GetLabels()[PluginLabel]) {
+			if kept(object.GetLabels()[PluginLabel], kind, object.GetName()) {
 				continue
 			}
 			if err := client.Delete(ctx, object.GetName(), metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {

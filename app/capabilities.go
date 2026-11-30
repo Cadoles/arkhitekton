@@ -452,8 +452,25 @@ func capabilityReconciler(
 		}
 		return bound
 	}
+	declared := func() worker.Declarations { return declaredDefinitions(inForce.Current().Registry) }
 	return worker.NewCapabilityReconciler(installer, resources, inForce.Catalogs(), cluster, sink, logger).
-		WithPruning(sources.carried)
+		WithPruning(sources.carried, declared)
+}
+
+// declaredDefinitions are the definitions each plugin of the registry ships, bound or not: a
+// capability unbound keeps its definitions, only a version that dropped one withdraws it.
+func declaredDefinitions(registry *capabilities.Registry) worker.Declarations {
+	declared := worker.Declarations{}
+	for _, plugin := range registry.Plugins() {
+		ships := map[string]bool{}
+		for _, pipeline := range plugin.Pipelines {
+			for _, manifest := range pipeline.Spec.Manifests {
+				ships[manifest.Kind+"/"+manifest.Name] = true
+			}
+		}
+		declared[plugin.ID] = ships
+	}
+	return declared
 }
 
 // boundResources are the definitions the bound capabilities ship, each once.

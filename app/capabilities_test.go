@@ -95,6 +95,34 @@ func TestBoundDefinitionsNameTheirPlugin(t *testing.T) {
 	}
 }
 
+// A plugin's declared definitions are all its capabilities', bound or not: an unbound capability
+// keeps what it installed, only a version that dropped a definition withdraws it.
+func TestEveryDefinitionAPluginShipsIsDeclared(t *testing.T) {
+	registry, err := capabilities.New(capability.Plugin{ID: "gotest", Version: "1", APIVersion: sdk.APIVersion,
+		Pipelines: []capability.Pipeline{
+			{Name: "unit-tests", Spec: capability.PipelineSpec{
+				PipelineRef: "go-unit-tests",
+				Manifests:   []capability.Manifest{{Kind: "Pipeline", Name: "go-unit-tests"}, {Kind: "Task", Name: "go-test"}},
+			}},
+			{Name: "lint", Spec: capability.PipelineSpec{
+				PipelineRef: "go-lint", Manifests: []capability.Manifest{{Kind: "Pipeline", Name: "go-lint"}},
+			}},
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	declared := declaredDefinitions(registry)["gotest"]
+	for _, definition := range []string{"Pipeline/go-unit-tests", "Task/go-test", "Pipeline/go-lint"} {
+		if !declared[definition] {
+			t.Errorf("%s not declared: %v", definition, declared)
+		}
+	}
+	if len(declared) != 3 {
+		t.Errorf("declared = %v", declared)
+	}
+}
+
 // The review binds three secrets, the way its operator would from a file: each workspace gets its
 // source, and none is a service account. Its settings are the plugin's, not a binding's.
 func TestTheReviewBindsItsSecretsAndConfiguration(t *testing.T) {

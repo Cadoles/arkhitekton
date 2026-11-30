@@ -194,7 +194,7 @@ func TestAnUninstalledPluginsDefinitionsAreWithdrawn(t *testing.T) {
 		existing("Task", "go-lint", map[string]string{PluginLabel: "gotest"}),
 	)
 
-	withdrawn, err := installer.Prune(context.Background(), func(plugin string) bool { return plugin == "php" })
+	withdrawn, err := installer.Prune(context.Background(), func(plugin, _, _ string) bool { return plugin == "php" })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -287,5 +287,37 @@ spec:
 	}
 	if report["image"] != "docker.io/library/alpine:3.22" {
 		t.Errorf("image of another registry = %v, expected untouched", report["image"])
+	}
+}
+
+// The predicate sees each definition's kind and name: a carried plugin's definition can be withdrawn
+// alone, the other definitions of the same plugin staying.
+func TestADefinitionAPluginNoLongerShipsIsWithdrawn(t *testing.T) {
+	labelled := map[string]string{"app.kubernetes.io/managed-by": ManagedBy, PluginLabel: "mse"}
+	client, installer := installerFor(t,
+		existing("Task", "deploy-mse", labelled),
+		existing("Task", "deploy-mse-flux", labelled),
+		existing("Pipeline", "deploy-mse", labelled),
+	)
+
+	withdrawn, err := installer.Prune(context.Background(), func(plugin, kind, name string) bool {
+		return plugin == "mse" && !(kind == "Task" && name == "deploy-mse")
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(withdrawn) != 1 || withdrawn[0] != "deploy-mse" {
+		t.Errorf("withdrawn = %v", withdrawn)
+	}
+	if _, err := client.Resource(taskGVR).Namespace(namespace).Get(context.Background(), "deploy-mse", metav1.GetOptions{}); err == nil {
+		t.Error("the Task deploy-mse kept")
+	}
+	for _, kept := range []struct {
+		resource schema.GroupVersionResource
+		name     string
+	}{{taskGVR, "deploy-mse-flux"}, {pipelineGVR, "deploy-mse"}} {
+		if _, err := client.Resource(kept.resource).Namespace(namespace).Get(context.Background(), kept.name, metav1.GetOptions{}); err != nil {
+			t.Errorf("%s withdrawn: %v", kept.name, err)
+		}
 	}
 }
