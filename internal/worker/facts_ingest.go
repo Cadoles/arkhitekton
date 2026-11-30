@@ -158,6 +158,7 @@ func (i *FactIngester) capabilityOf(
 
 func stateOf(snapshot store.RunSnapshot, run store.InterpretedRun) capability.RunState {
 	state := capability.RunState{
+		Name: snapshot.Name, ProjectID: snapshot.ProjectID, ReleaseID: snapshot.ReleaseID,
 		Status: snapshot.Status, Reason: snapshot.Reason,
 		StartedAt: snapshot.StartedAt, CompletedAt: snapshot.CompletedAt,
 		Conditions: capability.Conditions{Exclusive: run.Exclusive, ConcurrentAtStart: run.ConcurrentJobs},

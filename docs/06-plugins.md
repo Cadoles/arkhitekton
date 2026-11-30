@@ -76,7 +76,11 @@ Reading a run starts when it is over. The dashboard fetches the artifacts the ca
 declares, parses each file with a parser of its own (JUnit, mochawesome, PHPStan, PHP-CS-Fixer,
 `go test -json`, k6, the security report) or hands over the bytes (`raw`) for a format it does not know, and
 passes the records with the run's state as Tekton reported it: each task's status and reason,
-each step's exit code. The reading returns **facts** in a shape the dashboard defines:
+each step's exit code. The state also names the run, and the project and release of the job that
+launched it (none for a run the dashboard only observed): an interpreter that compares a run with
+the previous one, as a security audit does, keeps what it needs in its plugin's own storage, keyed
+by them, and writes nothing of the dashboard's. The reading returns **facts** in a shape the
+dashboard defines:
 
 | Shape | Identity | Compared by |
 |---|---|---|

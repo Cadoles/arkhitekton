@@ -318,6 +318,37 @@ func TestAnArchivedVideoIsKeptAsAnAttachment(t *testing.T) {
 	}
 }
 
+// stateReader keeps the run state it was handed.
+type stateReader struct{ seen *capability.RunState }
+
+func (r stateReader) Interpret(_ context.Context, run capability.RunState, _ []parse.Record) ([]facts.Set, error) {
+	*r.seen = run
+	return nil, nil
+}
+
+// An interpreter learns which run it reads, and for which project and release: what it remembers
+// from one run to the next, it keys by them.
+func TestAnInterpreterKnowsTheRunItReads(t *testing.T) {
+	job, project, release := int64(3), int64(7), int64(9)
+	snapshot := finished(1, "ark-x-deploy-e2e-tests-3", "e2e-test", &job, &release)
+	snapshot.ProjectID = &project
+	db := &factStore{
+		snapshots: map[int64]store.RunSnapshot{1: snapshot},
+		jobs:      map[int64]store.Job{3: {ID: 3, Kind: "deploy/e2e-tests", Capability: "deploy/e2e-tests"}},
+	}
+	var seen capability.RunState
+
+	ingester := NewFactIngester(db, memoryObjects{}, videoRegistry(t, stateReader{seen: &seen}), slog.New(slog.DiscardHandler))
+	if err := ingester.Ingest(context.Background(), 1); err != nil {
+		t.Fatal(err)
+	}
+
+	if seen.Name != "ark-x-deploy-e2e-tests-3" || seen.ProjectID == nil || *seen.ProjectID != project ||
+		seen.ReleaseID == nil || *seen.ReleaseID != release {
+		t.Errorf("run state = %+v", seen)
+	}
+}
+
 // An interpreter cannot attach an object the run did not keep: the dashboard would serve it under
 // a release.
 func TestAnAttachmentOfAnotherObjectIsRefused(t *testing.T) {

@@ -326,14 +326,21 @@ type Need struct {
 // Interpreter reads a finished run.
 //
 // It receives the run's state as Tekton reported it and the parsed artifacts, and returns facts. It
-// does no I/O. The host validates what it returns and stamps the producer: an interpreter cannot
-// claim to be another plugin.
+// writes nothing of the host's: what it must remember from one run to the next, a plugin keeps in
+// its own storage, keyed by the run's project and name. The host validates what it returns and
+// stamps the producer: an interpreter cannot claim to be another plugin.
 type Interpreter interface {
 	Interpret(ctx context.Context, run RunState, records []parse.Record) ([]facts.Set, error)
 }
 
 // RunState is a finished run as Tekton reported it.
 type RunState struct {
+	// Name is the PipelineRun's, unique on the instance: a run read twice keeps its name.
+	Name string
+	// ProjectID and ReleaseID are those of the job that launched the run, nil for a run the
+	// dashboard observed without launching it.
+	ProjectID   *int64
+	ReleaseID   *int64
 	Status      string
 	Reason      string
 	StartedAt   *time.Time

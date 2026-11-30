@@ -192,6 +192,7 @@ type RunSnapshot struct {
 	Status      string
 	Reason      string
 	JobID       *int64
+	ProjectID   *int64
 	ReleaseID   *int64
 	StartedAt   *time.Time
 	CompletedAt *time.Time
@@ -234,11 +235,12 @@ func (db *DB) RunSnapshot(ctx context.Context, runID int64) (RunSnapshot, error)
 	var snapshot RunSnapshot
 	err := db.pool.QueryRow(ctx,
 		`select r.id, r.pipelinerun_name, r.pipeline_name, r.status, coalesce(r.reason, ''),
-		        r.job_id, j.release_id, r.started_at, r.completed_at, r.interpreted_at is not null
+		        r.job_id, j.project_id, j.release_id, r.started_at, r.completed_at,
+		        r.interpreted_at is not null
 		   from runs r left join jobs j on j.id = r.job_id
 		  where r.id = $1`, runID).
 		Scan(&snapshot.ID, &snapshot.Name, &snapshot.Pipeline, &snapshot.Status, &snapshot.Reason,
-			&snapshot.JobID, &snapshot.ReleaseID, &snapshot.StartedAt, &snapshot.CompletedAt,
+			&snapshot.JobID, &snapshot.ProjectID, &snapshot.ReleaseID, &snapshot.StartedAt, &snapshot.CompletedAt,
 			&snapshot.Interpreted)
 	if err != nil {
 		return snapshot, fmt.Errorf("run %d: %w", runID, err)
